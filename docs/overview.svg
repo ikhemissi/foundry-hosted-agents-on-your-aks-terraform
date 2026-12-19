@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
+  <title id="title">Foundry hosted agents on your own AKS cluster</title>
+  <desc id="desc">A user or app calls the Microsoft Foundry project endpoint with an Entra token. Foundry routes each agent session to a pod in the sandbox pool of your own AKS cluster (Kata VM isolation, autoscaled Standard_D8as_v5 nodes). The order assistant calls the order desk over A2A through the project endpoint. Its outbound calls go through Foundry's egress proxy, which applies the egress rules (Audit or Enforce): to the model gpt-oss-120b with the agent's identity, and to a private MCP server on Azure Azure Functions Flex in a peered tools virtual network, through a private endpoint. The project's OpenTelemetry collector sends traces to Application Insights. The cluster pulls the agent images from Container Registry. Terraform and azd deploy everything; one setting runs the same agent on managed hosting instead.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3d4466"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#138a7a"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1b1f3b" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+  <style>
+    text { fill: #1b1f3b; }
+    .title { font-size: 34px; font-weight: 700; }
+    .subtitle { font-size: 18px; fill: #4a5072; }
+    .name { font-size: 18px; font-weight: 700; }
+    .group { font-size: 16px; font-weight: 700; fill: #0b5cad; }
+    .kind { font-size: 13px; fill: #4a5072; }
+    .item { font-size: 15px; font-weight: 700; }
+    .edge { font-size: 12px; fill: #3d4466; font-weight: 600; }
+    .a2a { font-size: 12px; fill: #138a7a; font-weight: 700; }
+    .footer { font-size: 14px; fill: #4a5072; }
+  </style>
+
+  <rect width="1200" height="640" fill="#f7f8fc"/>
+
+  <text class="title" x="40" y="62">Foundry hosted agents on your own AKS cluster</text>
+  <text class="subtitle" x="40" y="94">Foundry runs each agent session in a VM-isolated pod on your nodes, next to your private network.</text>
+
+  <!-- User -->
+  <g filter="url(#shadow)">
+    <rect x="30" y="215" width="140" height="80" rx="12" fill="#ffffff" stroke="#3d4466" stroke-width="1.5"/>
+  </g>
+  <text class="item" x="100" y="250" text-anchor="middle">User or app</text>
+  <text class="kind" x="100" y="271" text-anchor="middle">Entra ID</text>
+
+  <!-- Azure subscription -->
+  <rect x="198" y="125" width="982" height="455" rx="16" fill="#eef5fc" stroke="#0b5cad" stroke-width="1.5"/>
+  <text class="group" x="216" y="150">Your Azure subscription</text>
+
+  <!-- Foundry -->
+  <g filter="url(#shadow)">
+    <rect x="218" y="168" width="232" height="342" rx="12" fill="#ffffff" stroke="#3d4466" stroke-width="1.5"/>
+  </g>
+  <text class="name" x="334" y="196" text-anchor="middle">Microsoft Foundry</text>
+  <rect x="232" y="225" width="204" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="334" y="251" text-anchor="middle">Project endpoint</text>
+  <text class="kind" x="334" y="271" text-anchor="middle">Responses · A2A v1.0</text>
+  <rect x="232" y="330" width="204" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="334" y="356" text-anchor="middle">Model</text>
+  <text class="kind" x="334" y="376" text-anchor="middle">gpt-oss-120b</text>
+  <rect x="232" y="435" width="204" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="334" y="461" text-anchor="middle">Container Registry</text>
+  <text class="kind" x="334" y="481" text-anchor="middle">agent images</text>
+
+  <!-- AKS -->
+  <g filter="url(#shadow)">
+    <rect x="520" y="168" width="400" height="342" rx="12" fill="#ffffff" stroke="#3d4466" stroke-width="1.5"/>
+  </g>
+  <text class="name" x="720" y="196" text-anchor="middle">Your AKS cluster</text>
+  <text class="kind" x="720" y="215" text-anchor="middle">sandbox pool: Kata VM isolation, Standard_D8as_v5, autoscaled</text>
+  <rect x="538" y="225" width="172" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="624" y="251" text-anchor="middle">Order assistant</text>
+  <text class="kind" x="624" y="271" text-anchor="middle">session pod · Responses</text>
+  <rect x="752" y="225" width="150" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="827" y="251" text-anchor="middle">Order desk</text>
+  <text class="kind" x="827" y="271" text-anchor="middle">session pod · A2A</text>
+  <rect x="538" y="330" width="364" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="720" y="356" text-anchor="middle">Foundry egress proxy</text>
+  <text class="kind" x="720" y="376" text-anchor="middle">applies the egress rules: Audit or Enforce</text>
+  <rect x="538" y="420" width="364" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="720" y="446" text-anchor="middle">OpenTelemetry collector</text>
+  <text class="kind" x="720" y="466" text-anchor="middle">one per project, run by Foundry</text>
+
+  <!-- Tools VNet -->
+  <g filter="url(#shadow)">
+    <rect x="985" y="292" width="185" height="120" rx="12" fill="#ffffff" stroke="#3d4466" stroke-width="1.5"/>
+  </g>
+  <text class="name" x="1077" y="318" text-anchor="middle">Tools VNet</text>
+  <rect x="995" y="330" width="165" height="60" rx="10" fill="#f7f8fc" stroke="#c9cde3"/>
+  <text class="item" x="1077" y="356" text-anchor="middle">MCP server</text>
+  <text class="kind" x="1077" y="376" text-anchor="middle">Azure Functions Flex</text>
+
+  <!-- Application Insights -->
+  <g filter="url(#shadow)">
+    <rect x="985" y="420" width="185" height="60" rx="12" fill="#ffffff" stroke="#3d4466" stroke-width="1.5"/>
+  </g>
+  <text class="item" x="1077" y="446" text-anchor="middle">Application Insights</text>
+  <text class="kind" x="1077" y="466" text-anchor="middle">one trace per request</text>
+
+  <!-- Arrows: from the caller to what it calls -->
+  <line x1="170" y1="255" x2="230" y2="255" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="156" y="227" width="90" height="18" rx="9" fill="#ffffff" stroke="#c9cde3"/>
+  <text class="edge" x="201" y="240" text-anchor="middle">Entra token</text>
+
+  <line x1="436" y1="255" x2="536" y2="255" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="441" y="239" width="90" height="32" rx="9" fill="#ffffff" stroke="#c9cde3"/>
+  <text class="edge" x="486" y="252" text-anchor="middle">routes each</text>
+  <text class="edge" x="486" y="266" text-anchor="middle">session</text>
+
+  <line x1="710" y1="255" x2="750" y2="255" stroke="#138a7a" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow-teal)"/>
+  <rect x="722" y="290" width="186" height="32" rx="9" fill="#ffffff" stroke="#9fd6cc"/>
+  <text class="a2a" x="815" y="303" text-anchor="middle">A2A via the endpoint,</text>
+  <text class="a2a" x="815" y="317" text-anchor="middle">agent identity + call ID</text>
+
+  <line x1="600" y1="285" x2="600" y2="328" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <line x1="538" y1="360" x2="438" y2="360" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="452" y="344" width="72" height="32" rx="9" fill="#ffffff" stroke="#c9cde3"/>
+  <text class="edge" x="488" y="357" text-anchor="middle">agent</text>
+  <text class="edge" x="488" y="371" text-anchor="middle">identity</text>
+
+  <line x1="902" y1="360" x2="993" y2="360" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="908" y="314" width="80" height="32" rx="9" fill="#ffffff" stroke="#c9cde3"/>
+  <text class="edge" x="948" y="327" text-anchor="middle">peering,</text>
+  <text class="edge" x="948" y="341" text-anchor="middle">private EP</text>
+
+  <line x1="902" y1="450" x2="983" y2="450" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="903" y="424" width="84" height="18" rx="9" fill="#ffffff" stroke="#c9cde3"/>
+  <text class="edge" x="945" y="437" text-anchor="middle">conn. string</text>
+
+  <line x1="538" y1="495" x2="438" y2="465" stroke="#3d4466" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="444" y="478" width="88" height="18" rx="9" fill="#ffffff" stroke="#c9cde3"/>
+  <text class="edge" x="488" y="491" text-anchor="middle">image pull</text>
+
+  <!-- Footer -->
+  <text class="footer" x="216" y="540">Terraform (one root) and azd deploy it all · AGENT_HOSTING=managed runs the same agent on managed hosting</text>
+  <text class="footer" x="216" y="562">Each agent has its own Entra agent identity · Deployed and tested, December 2026</text>
+  <text class="footer" x="40" y="615">Preview: hosted agents on your own AKS cluster, A2A passthrough.</text>
+</svg>
