@@ -1,0 +1,209 @@
+# Foundry hosted agents on your own AKS cluster, with Terraform
+
+Run [Microsoft Foundry hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents) on
+**your own AKS cluster** ([preview](https://learn.microsoft.com/azure/foundry/agents/quickstarts/quickstart-hosted-agent-own-aks)),
+built entirely with **Terraform and azd**, and see what the option brings:
+
+- the cluster, its Kata VM-isolated sandbox pool (autoscaled), the identities, storage and roles, and the Foundry
+  account connected to the cluster, in one Terraform root;
+- an agent that calls a **private MCP tool** over your own network (VNet peering, private endpoint), under Foundry's
+  **network egress rules**;
+- the same agent calling a second agent over **A2A** through Foundry, each with its own Entra agent identity;
+- one trace per request in **Application Insights**, from Foundry's request to the tool and model calls;
+- a switch to run the same agent on **managed hosting**, and a [comparison of the two options](#your-own-aks-cluster-or-managed-hosting).
+
+Everything here was deployed and tested between 2026-12-15 and 2026-12-19; see [How it was validated](#how-it-was-validated).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user(["User (Entra ID)"]) -->|"Responses request"| foundry["Foundry project endpoint"]
+    subgraph aks["Your AKS cluster: sandbox pool (Kata VM isolation, autoscaled)"]
+        router["Foundry router (foundry-system)"]
+        agent["Session pod: order assistant (basic-responses)"]
+        desk["Session pod: order desk (A2A v1.0)"]
+        proxy["Foundry egress proxy (egress rules)"]
+        collector["Project OpenTelemetry collector"]
+        router --> agent
+        router --> desk
+        agent --> proxy
+        agent -->|"OTLP"| collector
+    end
+    foundry -->|"routes each session"| router
+    proxy -->|"agent identity, /openai/*"| model["Model gpt-oss-120b (Foundry)"]
+    proxy -->|"VNet peering, private endpoint"| tool["MCP server: order details (Functions Flex, tools VNet)"]
+    proxy -->|"A2A SendMessage, agent identity + call ID"| foundry
+    collector -->|"connection string"| appi["Application Insights"]
+    acr["Container Registry"] -->|"images"| agent
+```
+
+| Path | What it is |
+|---|---|
+| [infra/aks.tf](infra/aks.tf) | AKS (Azure CNI Overlay, network policy, Entra ID with Azure RBAC, workload identity), system pool, Kata sandbox pool with the cluster autoscaler |
+| [infra/foundry.tf](infra/foundry.tf) | Hosting and workload identities, session snapshot storage, roles, the Foundry account with `agentHostingConfigurations`, project, model, registry |
+| [infra/private-tool.tf](infra/private-tool.tf) | Tools VNet peered with the cluster's, MCP server on Azure Functions Flex Consumption behind a private endpoint |
+| [infra/egress-policy.tf](infra/egress-policy.tf) | The agent's guardrail (RAI policy) with egress rules: none, Audit or Enforced |
+| [src/agents/basic-responses](src/agents/basic-responses) | The order assistant: Agent Framework, Responses protocol, tools `get_order_details` (MCP) and `ask_order_desk` (A2A) |
+| [src/agents/order-desk](src/agents/order-desk) | The order desk: a native A2A v1.0 agent |
+| [src/tools/private-mcp](src/tools/private-mcp) | The MCP server |
+| [infra/hooks/postdeploy](infra/hooks/postdeploy) | Grants each agent identity its model role and Foundry Agent Consumer |
+
+## Prerequisites
+
+- Azure CLI, [azd](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd) 1.40 or later with the
+  `azure.ai.agents` extension 1.3.1 or later, Terraform 1.15, Python with [uv](https://docs.astral.sh/uv/).
+- On the subscription: Owner (or Contributor and Role Based Access Control Administrator); `Microsoft.KubernetesConfiguration`
+  registered; quota for `Standard_D4ds_v5` and `Standard_D8as_v5` (DDSv5, DASv5) and for `gpt-oss-120b` Global Standard
+  in the region; a region where the preview and these VM sizes are available. Pre-flight commands: [00](docs/experiments/00-environment.md).
+- If your subscription's policies modify public IP addresses, register `Microsoft.Network/AllowBringYourOwnPublicIpAddress`
+  before the first provision; if they change storage network settings, set the tags they expect in `RESOURCE_TAGS`.
+
+## Deploy
+
+```bash
+az login                                            # azd uses your Azure CLI sign-in
+export AZD_ALPHA_ENABLE_AGENTS_BYO_AKS=true         # preview switches, in the shell
+export AZD_ALPHA_ENABLE_AGENTS_A2A=true
+
+azd env new my-agents --location westus2
+azd env set EGRESS_POLICY_MODE Enforced             # none | Audit | Enforced
+azd env set RESOURCE_TAGS "key=value"               # only if your policies require tags
+
+azd hooks run preprovision                          # Terraform state backend
+azd provision --preview                             # read the plan: about 43 resources to add
+azd provision                                       # about 20 minutes
+azd deploy private-mcp
+azd deploy order-desk
+src/06_deploy_agent_with_guardrail.sh my-agents     # the order assistant, with its guardrail attached
+```
+
+The postdeploy hook grants the agents their roles; allow about five minutes before the first call.
+
+## Try it
+
+1. **Ask the order assistant.** It reads the order from the private MCP tool and asks the order desk over A2A:
+
+   ```bash
+   azd ai agent invoke basic-responses --new-session "What is the status of order 42, and what is its reference code?"
+   ```
+
+   Expected: the status (3 items, shipped) from `get_order_details`, and the reference code `PELICAN-4410` from
+   `ask_order_desk`. The first turn of a new session includes starting its sandbox.
+
+2. **Call the order desk directly over A2A:**
+
+   ```bash
+   azd ai agent invoke order-desk -p a2a "What is the reference code of order 42?"
+   ```
+
+3. **Block the private tool with an egress rule**, then ask again in a new session:
+
+   ```bash
+   azd env set EGRESS_PRIVATE_TOOL_ACTION Deny && azd provision
+   azd ai agent invoke basic-responses --new-session "What is the status of order 42?"
+   ```
+
+   The tool call gets 403 from the egress proxy; set the action back to `Allow` afterwards. `Audit` logs what
+   `Enforced` would block.
+
+4. **Follow the request in Application Insights** (the trace ID that `azd ai agent invoke` prints is the operation ID):
+
+   ```kusto
+   union requests, dependencies
+   | where operation_Id == "<trace ID>"
+   | project timestamp, itemType, cloud_RoleName, name, resultCode
+
+   dependencies
+   | where name startswith "Network egress decision"
+   | project timestamp, name, tostring(customDimensions.matchedRule), tostring(customDimensions.effectiveDecision)
+   ```
+
+5. **Look at the sessions on your cluster** (Azure Kubernetes Service RBAC Reader is granted to the deployer):
+
+   ```bash
+   az aks get-credentials -g rg-my-agents -n aks-my-agents && kubelogin convert-kubeconfig -l azurecli
+   kubectl get pods -n foundry-system
+   kubectl get pods -A -l app.kubernetes.io/component=sandbox
+   ```
+
+## Operate it
+
+- **Capacity:** a `Standard_D8as_v5` sandbox node holds about 9 sessions of 0.5 vCPU, 1 GiB, after Foundry's own pods.
+  The cluster autoscaler (`AKS_SANDBOX_MAX_NODES`, default 3) adds a node for pending sessions in under two minutes;
+  each session keeps its pod until its idle timeout (default 15 minutes) ([04](docs/experiments/04-managed-comparison.md),
+  [09](docs/experiments/09-autoscaler.md)).
+- **Cluster stop, start and node replacement:** start a new session when a call to an existing session fails, and keep
+  agent-hosting clusters out of automatic stop schedules ([02](docs/experiments/02-cluster-stop-start.md)).
+- **Roles:** each agent identity needs a model role on the account for chat completions, and Foundry Agent Consumer
+  on the project to call another agent over A2A; the postdeploy hook grants both ([07](docs/experiments/07-agent-to-agent.md),
+  [08](docs/experiments/08-a2a.md)).
+- **Telemetry:** the project's Application Insights resource accepts local authentication; set
+  `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` according to whether prompts and answers may be stored
+  ([05](docs/experiments/05-identity-telemetry.md)).
+- **Egress allow lists:** allow the model path (`/openai/*` on the account host); Foundry's own rules cover the project
+  APIs, including calls to other agents ([06](docs/experiments/06-private-mcp-egress.md)).
+- **Recreating an environment with the same names:** delete the project's agents first, or use new names
+  ([08](docs/experiments/08-a2a.md)).
+
+## Options
+
+| Setting (azd environment) | Values | Effect |
+|---|---|---|
+| `AGENT_HOSTING` | `aks` (default), `managed` | `managed`: no cluster; Foundry runs the order assistant on managed hosting (deploy it alone with `src/06_deploy_agent_with_guardrail.sh`). The private tool and the order desk scenario are deployed on `aks` only |
+| `EGRESS_POLICY_MODE` | `none` (default), `Audit`, `Enforced` | Foundry's egress rules for the order assistant (new sessions) |
+| `EGRESS_PRIVATE_TOOL_ACTION` | `Allow` (default), `Deny` | The rule for the private MCP tool's host |
+| `AKS_SANDBOX_MAX_NODES` | number (default 3) | Upper bound of the sandbox pool's autoscaler |
+| `AKS_SYSTEM_VM_SIZE`, `AKS_SANDBOX_VM_SIZE` | VM sizes | Pools' sizes (the sandbox size needs nested virtualization) |
+
+## How it was validated
+
+The sample grew out of a time-boxed spike. Each claim above comes from an experiment with its commands, versions and
+date; [FINDINGS](docs/FINDINGS.md) answers the [questions](docs/QUESTIONS.md), and the [retest plan](docs/RETEST-PLAN.md)
+lists what to run again when a product changes.
+
+| # | Experiment | Result |
+|---|---|---|
+| [00](docs/experiments/00-environment.md) | Pre-flight | Checks for roles, providers, VM sizes, quota |
+| [01](docs/experiments/01-quickstart.md) | Official quickstart | Works; what Foundry runs in the cluster |
+| [02](docs/experiments/02-cluster-stop-start.md) | Cluster stop and start | New sessions after a restart |
+| [03](docs/experiments/03-terraform.md) | Terraform and azd | The whole setup, no manual step |
+| [04](docs/experiments/04-managed-comparison.md) | Managed hosting next to the cluster | One switch; capacity of a sandbox node |
+| [05](docs/experiments/05-identity-telemetry.md) | Identity and telemetry | Agent identity; one trace end to end |
+| [06](docs/experiments/06-private-mcp-egress.md) | Private MCP tool and egress rules | Private path; Audit and Enforce |
+| [07](docs/experiments/07-agent-to-agent.md) | Agent to agent, Responses endpoint | Works with the platform's call ID header |
+| [08](docs/experiments/08-a2a.md) | Agent to agent, A2A | Works with Foundry Agent Consumer |
+| [09](docs/experiments/09-autoscaler.md) | Sandbox pool autoscaler | A second node for pending sessions |
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs offline on every push: ruff, `terraform fmt`, `validate`
+(no backend) and the modules' mock-provider tests, shellcheck.
+
+## Clean up
+
+```bash
+azd down --force --purge
+```
+
+The predown hook deletes the resource group; `--purge` purges the soft-deleted Foundry account and Key Vault.
+
+## Your own AKS cluster or managed hosting
+
+Both options run the same agent image behind the same Foundry project endpoint; this repository deploys either with
+`AGENT_HOSTING=aks` or `AGENT_HOSTING=managed`. Observed with the versions in [FINDINGS](docs/FINDINGS.md), December
+2026.
+
+| | Your own AKS cluster (`aks`) | Managed hosting (`managed`) |
+|---|---|---|
+| Status | Preview ([quickstart](https://learn.microsoft.com/azure/foundry/agents/quickstarts/quickstart-hosted-agent-own-aks)) | Generally available ([hosted agents](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents)) |
+| Where agent code runs | One Kata VM-isolated pod per session, on your cluster's sandbox node pool | A per-session VM-isolated sandbox on Microsoft's infrastructure |
+| Who operates the compute | You: cluster, node pools, upgrades, capacity, start/stop | Microsoft |
+| Regions | Where your cluster runs and the preview is enabled | The [hosted agent regions](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agents#region-availability) |
+| Network path to your private resources | Your cluster's network: VNet peering, private endpoints, private DNS ([06](docs/experiments/06-private-mcp-egress.md)) | Through the managed options for private networking (network injection in supported regions; not tested here) |
+| Egress control | Foundry's egress rules (Audit or Enforce), plus your own network policy and firewall | Foundry's egress rules |
+| Capacity | The sandbox pool's size: about 9 sessions of 0.5 vCPU per `Standard_D8as_v5` node, and the cluster autoscaler adds nodes for pending sessions (about 1 min 45 s); with a fixed pool, new sessions get HTTP 429 until capacity frees up ([04](docs/experiments/04-managed-comparison.md), [09](docs/experiments/09-autoscaler.md)) | Managed by the platform, within regional session quotas |
+| Sessions after node replacement | Clients start a new session after a cluster stop/start ([02](docs/experiments/02-cluster-stop-start.md)) | Managed by the platform (state of `$HOME` and `/files` persisted) |
+| Agent identity, tracing, model access | Entra agent identity; traces in the project's Application Insights; a model role for chat completions ([05](docs/experiments/05-identity-telemetry.md)) | Same |
+| Agent-to-agent through Foundry | Responses endpoint or A2A v1.0 (preview), with each agent's identity ([07](docs/experiments/07-agent-to-agent.md), [08](docs/experiments/08-a2a.md)) | Same platform contract (not tested here) |
+| Cost structure | Your cluster's nodes at AKS prices, whatever the load, plus Foundry's listed charges for the AKS option ([pricing](https://azure.microsoft.com/pricing/details/foundry-agent-service/)) | vCPU-hours and GiB-hours per session while it runs and until its idle timeout ([pricing](https://azure.microsoft.com/pricing/details/foundry-agent-service/)) |
+| Infrastructure in this repository (without the private tool) | 23 resources, about 16 min to provision | 12 resources, about 4 min to provision |
+| Cold start | Includes starting the session's pod on your nodes: measure in your region with [src/04_compare_latency.sh](src/04_compare_latency.sh) | Measure in your region with the same script |

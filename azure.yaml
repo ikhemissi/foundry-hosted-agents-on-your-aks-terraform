@@ -1,0 +1,114 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: foundry-hosted-agents-on-your-aks-terraform
+
+# One Terraform root (infra/): each file is one part of the architecture, built from the modules in infra/modules;
+# connections.tf wires the optional parts together. Put the project's own resources in a new file of infra/.
+infra:
+  provider: terraform
+  path: infra
+
+# The sample agent of the BYO-AKS quickstart (src/agents/basic-responses), deployed by the azd agents extension onto the
+# Foundry project that Terraform creates (its outputs: AZURE_AI_PROJECT_ID, AZURE_CONTAINER_REGISTRY_ENDPOINT, …).
+# No azure.ai.project service: Terraform, not the microsoft.foundry provider, owns the account, project and model.
+requiredVersions:
+  extensions:
+    azure.ai.agents: '>=1.3.1'
+services:
+  basic-responses:
+    host: azure.ai.agent
+    project: src/agents/basic-responses
+    language: python
+    docker:
+      path: Dockerfile
+      remoteBuild: true
+    kind: hosted
+    name: basic-responses
+    description: The quickstart's basic Agent Framework Responses agent, on infrastructure from Terraform.
+    # Content filters and network egress controls (infra/egress-policy.tf). raiPolicyName takes the full resource ID:
+    # deploy the agent with src/06_deploy_agent_with_guardrail.sh <environment>, which writes it from the azd environment.
+    policies:
+      - type: rai_policy
+        raiPolicyName: ${RAI_POLICY_ID}
+    protocols:
+      - protocol: responses
+        version: 2.0.0
+    env:
+      PYTHONNOUSERSITE: "1"
+      AZURE_AI_MODEL_DEPLOYMENT_NAME: ${AZURE_AI_MODEL_DEPLOYMENT_NAME}
+      # azure-ai-agentserver-core records prompts and answers in the traces unless this is "false"
+      # (docs/experiments/05-identity-telemetry.md).
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "false"
+      # The private MCP tool (infra/private-tool.tf); empty on managed hosting, which has no path to it.
+      MCP_SERVER_URL: ${MCP_SERVER_URL}
+      # The order desk, called over A2A through Foundry with this agent's identity (docs/experiments/08-a2a.md).
+      ORDER_DESK_A2A_URL: ${AZURE_AI_PROJECT_ENDPOINT}/agents/order-desk/endpoint/protocols/a2a
+      SYSTEM_PROMPT: >-
+        You are an order assistant. Use get_order_details for an order's status and contents, and ask_order_desk for
+        its reference code. Answer briefly and say which source gave each fact.
+    container:
+      resources:
+        cpu: '0.5'
+        memory: 1Gi
+  # The order desk (src/agents/order-desk): a native A2A v1.0 agent that basic-responses calls through Foundry's A2A
+  # endpoint (experiment 08). A2A-only: Foundry forwards A2A requests to it unchanged.
+  order-desk:
+    host: azure.ai.agent
+    project: src/agents/order-desk
+    language: python
+    docker:
+      path: Dockerfile
+      remoteBuild: true
+    kind: hosted
+    name: order-desk
+    description: Returns the reference code of an order, over A2A.
+    protocols:
+      - protocol: a2a
+        version: 1.0.0
+    agentEndpoint:
+      protocols: [a2a]
+    env:
+      PYTHONNOUSERSITE: "1"
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "false"
+    container:
+      resources:
+        cpu: '0.5'
+        memory: 1Gi
+  # The private MCP tool (src/tools/private-mcp, infra/private-tool.tf): AKS stack only. On the managed stack, deploy
+  # the agent alone: azd deploy basic-responses.
+  private-mcp:
+    host: function
+    project: src/tools/private-mcp
+    language: python
+
+# Each event runs the steps of infra/hooks/<event>/ in name order (infra/hooks/run.sh): what Terraform cannot do.
+hooks:
+  preprovision:
+    posix:
+      shell: sh
+      run: bash ./infra/hooks/run.sh preprovision
+      interactive: false
+      continueOnError: false
+  postprovision:
+    posix:
+      shell: sh
+      run: bash ./infra/hooks/run.sh postprovision
+      interactive: false
+      continueOnError: false
+  postdeploy:
+    posix:
+      shell: sh
+      run: bash ./infra/hooks/run.sh postdeploy
+      interactive: false
+      continueOnError: false
+  predown:
+    posix:
+      shell: sh
+      run: bash ./infra/hooks/run.sh predown
+      interactive: false
+      continueOnError: false
+  postdown:
+    posix:
+      shell: sh
+      run: bash ./infra/hooks/run.sh postdown
+      interactive: false
+      continueOnError: false
