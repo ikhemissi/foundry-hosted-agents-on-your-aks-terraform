@@ -71,14 +71,18 @@ or Foundry User on the account ([07](experiments/07-agent-to-agent.md)).
   [04](experiments/04-managed-comparison.md)). With the cluster autoscaler, sessions beyond a node's capacity waited
   as pending pods and a second node served them about 1 min 45 s later ([09](experiments/09-autoscaler.md)). Size the
   pool's maximum and the idle timeout for your concurrency.
-- **Cost structure:** managed hosting bills vCPU-hours and GiB-hours per session while it runs; your cluster's nodes
-  bill at AKS prices whatever the load ([04](experiments/04-managed-comparison.md)).
+- **Cost structure:** managed hosting bills vCPU-hours and GiB-hours per session while it runs ($0.0615 per hour for
+  a 0.5 vCPU, 1 GiB session, West US); your cluster's nodes bill at AKS prices whatever the load ($0.57 per hour for
+  the minimal cluster, westus2; retail prices of 2026-12-17). The minimal cluster costs about as much as 9 managed
+  sessions running all the time, which is what its sandbox node holds [Inference] ([04](experiments/04-managed-comparison.md)).
 - **Operations:** managed hosting provisioned in 4 min with 12 resources; the AKS stack in about 16 min with 23, plus
   the cluster to operate. After a cluster stop and start (about 6 min), sessions created before the stop did not
   continue and new sessions worked: have clients start a new session on failure, and keep agent-hosting clusters out
   of automatic stop schedules ([02](experiments/02-cluster-stop-start.md)).
-- **Latency:** measure both hostings in your region and window at the same time
-  ([src/04_compare_latency.sh](../src/04_compare_latency.sh)).
+- **Latency:** in the same 8-minute window, from Europe, a new session's response headers came after 3.9 s on managed
+  hosting (West US) and 9.9 s on the cluster (westus2), medians; next turns 0.32 s and 0.49 s. The difference is the
+  sandbox start ([04](experiments/04-managed-comparison.md)). Measure your region with
+  [src/04_compare_latency.sh](../src/04_compare_latency.sh).
 - Not measured: sustained concurrent load.
 
 ### Q6 — Do agent-to-agent calls through Foundry work between agents on the same cluster?

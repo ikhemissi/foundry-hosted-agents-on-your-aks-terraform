@@ -59,7 +59,8 @@ A2A request is its own operation there.
 
 Both options run the same agent image behind the same Foundry project endpoint; this repository deploys either with
 `AGENT_HOSTING=aks` or `AGENT_HOSTING=managed`. Observed with the versions in [FINDINGS](docs/FINDINGS.md), December
-2026.
+2026; latency measured from Europe in the same 8-minute window (managed hosting in West US, the cluster in westus2),
+prices are retail list prices of 2026-12-17.
 
 | | Your own AKS cluster (`aks`) | Managed hosting (`managed`) |
 |---|---|---|
@@ -73,9 +74,9 @@ Both options run the same agent image behind the same Foundry project endpoint; 
 | Sessions after node replacement | Clients start a new session after a cluster stop/start ([02](docs/experiments/02-cluster-stop-start.md)) | Managed by the platform (state of `$HOME` and `/files` persisted) |
 | Agent identity, tracing, model access | Entra agent identity; traces in the project's Application Insights; a model role for chat completions ([05](docs/experiments/05-identity-telemetry.md)) | Same |
 | Agent-to-agent through Foundry | Responses endpoint or A2A v1.0 (preview), with each agent's identity ([07](docs/experiments/07-agent-to-agent.md), [08](docs/experiments/08-a2a.md)) | Same platform contract (not tested here) |
-| Cost structure | Your cluster's nodes at AKS prices, whatever the load, plus Foundry's listed charges for the AKS option ([pricing](https://azure.microsoft.com/pricing/details/foundry-agent-service/)) | vCPU-hours and GiB-hours per session while it runs and until its idle timeout ([pricing](https://azure.microsoft.com/pricing/details/foundry-agent-service/)) |
+| Cost structure | Your cluster's nodes at AKS prices, whatever the load: $0.57 per hour for the minimal cluster, whose sandbox node holds about 9 sessions; plus Foundry's listed charges for the AKS option ([pricing](https://azure.microsoft.com/pricing/details/foundry-agent-service/), [04](docs/experiments/04-managed-comparison.md)) | vCPU-hours and GiB-hours per session while it runs and until its idle timeout: $0.0615 per hour for a 0.5 vCPU, 1 GiB session ([pricing](https://azure.microsoft.com/pricing/details/foundry-agent-service/)) |
 | Infrastructure in this repository (without the private tool) | 23 resources, about 16 min to provision | 12 resources, about 4 min to provision |
-| Cold start | Includes starting the session's pod on your nodes: measure in your region with [src/04_compare_latency.sh](src/04_compare_latency.sh) | Measure in your region with the same script |
+| New session (cold start), response headers, median | 9.9 s, mostly starting the session's pod on your nodes; next turns 0.49 s ([04](docs/experiments/04-managed-comparison.md)) | 3.9 s; next turns 0.32 s ([04](docs/experiments/04-managed-comparison.md)) |
 
 ## Architecture
 
