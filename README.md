@@ -204,8 +204,9 @@ The postdeploy hook grants the agents their roles; allow about five minutes befo
 - **Cluster stop, start and node replacement:** start a new session when a call to an existing session fails, and keep
   agent-hosting clusters out of automatic stop schedules ([02](docs/experiments/02-cluster-stop-start.md)).
 - **Roles:** each agent identity needs a model role on the account for chat completions, and Foundry Agent Consumer
-  on the project to call another agent over A2A; the postdeploy hook grants both ([07](docs/experiments/07-agent-to-agent.md),
-  [08](docs/experiments/08-a2a.md)).
+  on the project to call another agent over A2A; the postdeploy hook grants both. Users and apps that call an agent
+  need a role such as Foundry Agent Consumer. The whole sequence: [IDENTITY-AND-ACCESS](docs/IDENTITY-AND-ACCESS.md)
+  ([07](docs/experiments/07-agent-to-agent.md), [08](docs/experiments/08-a2a.md)).
 - **Telemetry:** the project's Application Insights resource accepts local authentication; set
   `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` according to whether prompts and answers may be stored
   ([05](docs/experiments/05-identity-telemetry.md)).
@@ -244,6 +245,7 @@ Versions deployed and tested in December 2026.
 
 | Document | What it holds |
 |---|---|
+| [docs/IDENTITY-AND-ACCESS.md](docs/IDENTITY-AND-ACCESS.md) | Who calls what with which credential, and who checks it: sequence diagram and table |
 | [docs/FINDINGS.md](docs/FINDINGS.md) | The answers to the [questions](docs/QUESTIONS.md), with the versions involved |
 | [docs/experiments/](docs/experiments/README.md) | One page per experiment: commands, versions, date, results |
 | [docs/RETEST-PLAN.md](docs/RETEST-PLAN.md) | What to run again when a product or a version changes |
